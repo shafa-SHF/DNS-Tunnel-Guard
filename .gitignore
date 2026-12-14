@@ -1,0 +1,20 @@
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Python bytecode & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+
+# Local package/system artifacts & captures
+*.deb
+*.log
+*.pcap
+*.pcapng
+.DS_Store
+Thumbs.db

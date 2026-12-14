@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DNS-Tunnel-Guard Dashboard</title>
+  <link rel="stylesheet" href="./styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer></script>
+  <script src="./dashboard.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+            <path d="M9 12l2 2 4-4"></path>
+          </svg>
+        </div>
+        <div>
+          <h1>DNS-Tunnel-Guard</h1>
+          <p class="subtitle">Real-time DNS Tunneling &amp; Entropy Monitor</p>
+        </div>
+      </div>
+
+      <div class="topbar-controls">
+        <div id="api-status" class="status-pill status-loading" role="status" aria-live="polite">
+          <span class="status-dot"></span>
+          <span id="api-status-text">Connecting...</span>
+        </div>
+
+        <label class="control-inline" for="refresh-interval">
+          <span>Auto-refresh</span>
+          <select id="refresh-interval" aria-label="Auto-refresh interval">
+            <option value="0">Off</option>
+            <option value="3000">3s</option>
+            <option value="5000" selected>5s</option>
+            <option value="10000">10s</option>
+            <option value="30000">30s</option>
+          </select>
+        </label>
+
+        <button id="refresh-btn" class="btn-primary" type="button">
+          Refresh Now
+        </button>
+      </div>
+    </header>
+
+    <!-- Error Banner -->
+    <div id="error-banner" class="error-banner hidden" role="alert">
+      <strong>Unable to reach Flask API:</strong>
+      <span id="error-message"></span>
+    </div>
+
+    <!-- KPI Cards -->
+    <section class="kpi-grid" aria-label="Key Performance Indicators">
+      <article class="kpi-card">
+        <div class="kpi-label">Total Queries</div>
+        <div id="kpi-total" class="kpi-value">--</div>
+        <div id="kpi-total-sub" class="kpi-sub">Fetched from PostgreSQL</div>
+      </article>
+
+      <article class="kpi-card kpi-danger">
+        <div class="kpi-label">Suspicious Queries</div>
+        <div id="kpi-suspicious" class="kpi-value">--</div>
+        <div id="kpi-suspicious-rate" class="kpi-sub">Flagged by dynamic anomaly engine</div>
+      </article>
+
+      <article class="kpi-card kpi-safe">
+        <div class="kpi-label">Normal Queries</div>
+        <div id="kpi-normal" class="kpi-value">--</div>
+        <div id="kpi-normal-rate" class="kpi-sub">Within dynamic traffic baseline</div>
+      </article>
+
+      <article class="kpi-card kpi-accent">
+        <div class="kpi-label">Peak Shannon Entropy</div>
+        <div id="kpi-peak-entropy" class="kpi-value">--</div>
+        <div id="kpi-peak-sub" class="kpi-sub">Evaluated dynamically per batch</div>
+      </article>
+    </section>
+
+    <!-- Real-Time Query Volume Chart -->
+    <section class="panel chart-panel" aria-label="Query Volume Over Time">
+      <div class="chart-header">
+        <div>
+          <h2 class="section-title">Query Volume Over Time</h2>
+          <p id="chart-subtitle" class="section-subtitle">Total vs. suspicious DNS queries</p>
+        </div>
+        <div class="chart-controls">
+          <label class="control-inline" for="chart-bucket-select">
+            <span>Interval</span>
+            <select id="chart-bucket-select" aria-label="Time bucket interval">
+              <option value="auto" selected>Auto</option>
+              <option value="second">Per Second</option>
+              <option value="minute">Per Minute</option>
+              <option value="hour">Per Hour</option>
+            </select>
+          </label>
+        </div>
+      </div>
+      <div class="chart-container">
+        <canvas id="query-volume-chart" aria-label="Line chart of DNS query volume over time"></canvas>
+        <div id="chart-empty" class="chart-empty hidden">No timestamped queries available to plot yet.</div>
+      </div>
+    </section>
+
+    <!-- Filter, Export & Data Table Panel -->
+    <section class="panel">
+      <div class="toolbar">
+        <div class="filter-tabs" role="group" aria-label="Filter by status">
+          <button class="filter-tab active" data-filter="all" type="button">
+            All <span id="tab-count-all" class="tab-badge">0</span>
+          </button>
+          <button class="filter-tab" data-filter="suspicious" type="button">
+            Suspicious <span id="tab-count-suspicious" class="tab-badge badge-danger">0</span>
+          </button>
+          <button class="filter-tab" data-filter="normal" type="button">
+            Normal <span id="tab-count-normal" class="tab-badge badge-safe">0</span>
+          </button>
+        </div>
+
+        <div class="toolbar-right">
+          <input
+            id="search-input"
+            type="search"
+            class="search-input"
+            placeholder="Filter by domain, IP, or record type..."
+            aria-label="Filter DNS queries"
+          />
+
+          <select id="record-type-filter" aria-label="Filter by DNS record type">
+            <option value="ALL">All Types</option>
+            <option value="A">A</option>
+            <option value="AAAA">AAAA</option>
+            <option value="TXT">TXT</option>
+            <option value="CNAME">CNAME</option>
+            <option value="MX">MX</option>
+            <option value="NS">NS</option>
+            <option value="NULL">NULL</option>
+          </select>
+
+          <select id="limit-select" aria-label="Number of records to load">
+            <option value="25">Latest 25</option>
+            <option value="50" selected>Latest 50</option>
+            <option value="100">Latest 100</option>
+            <option value="250">Latest 250</option>
+          </select>
+
+          <div class="export-group" role="group" aria-label="Export network logs">
+            <button id="export-csv-btn" class="btn-secondary" type="button" title="Download visible logs as CSV">
+              <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="7 10 12 15 17 10"></polyline>
+                <line x1="12" y1="15" x2="12" y2="3"></line>
+              </svg>
+              CSV
+            </button>
+            <button id="export-json-btn" class="btn-secondary" type="button" title="Download visible logs as JSON">
+              <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="7 10 12 15 17 10"></polyline>
+                <line x1="12" y1="15" x2="12" y2="3"></line>
+              </svg>
+              JSON
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Data Table -->
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Status</th>
+              <th>ID</th>
+              <th>Timestamp</th>
+              <th>Client IP</th>
+              <th>Type</th>
+              <th>Query Domain</th>
+              <th>Subdomain Len</th>
+              <th>Shannon Entropy</th>
+            </tr>
+          </thead>
+          <tbody id="queries-tbody">
+            <tr>
+              <td colspan="8" class="empty-cell">Loading DNS queries...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <footer class="panel-footer">
+        <span id="showing-summary">Showing 0 records (click any row or Inspect to view live anomaly details)</span>
+        <span id="last-updated">Last updated: --</span>
+      </footer>
+    </section>
+  </div>
+
+  <!-- DNS Query Inspection Modal -->
+  <div id="detail-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div id="modal-card" class="modal-card">
+      <header class="modal-header">
+        <div class="modal-title-group">
+          <span id="modal-status-badge" class="badge badge-suspicious">
+            <span class="badge-dot"></span>
+            <span id="modal-status-label">SUSPICIOUS ALERT</span>
+          </span>
+          <h2 id="modal-title">Query #--</h2>
+          <span id="modal-sync-badge" class="sync-pill">Live backend</span>
+        </div>
+        <button id="modal-close-btn" class="modal-close" type="button" aria-label="Close modal">
+          &times;
+        </button>
+      </header>
+
+      <div class="modal-body">
+        <!-- Full Domain Box -->
+        <div class="modal-domain-box">
+          <div class="modal-box-header">
+            <span class="modal-label">Queried Domain</span>
+            <button id="modal-copy-domain" class="btn-ghost" type="button">Copy Domain</button>
+          </div>
+          <div id="modal-domain" class="modal-domain-text mono">--</div>
+          <div class="modal-domain-parts">
+            <div>
+              <span class="modal-sub-label">Subdomain Payload:</span>
+              <span id="modal-subdomain" class="mono">--</span>
+            </div>
+            <div>
+              <span class="modal-sub-label">Base Domain:</span>
+              <span id="modal-base-domain" class="mono">--</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Live Dynamic Anomaly Assessment -->
+        <div class="modal-section">
+          <h3 class="modal-section-title">Dynamic Anomaly Assessment</h3>
+
+          <div class="anomaly-score-card">
+            <div class="trigger-head">
+              <span>Anomaly Score</span>
+              <span id="modal-risk-pill" class="rule-pill">--</span>
+            </div>
+            <div class="anomaly-score-row">
+              <span id="modal-anomaly-pct" class="anomaly-score-pct mono">--</span>
+              <span id="modal-anomaly-decimal" class="anomaly-score-decimal mono">Score: --</span>
+            </div>
+            <div class="entropy-bar modal-bar">
+              <div id="modal-anomaly-bar" class="entropy-fill fill-low"></div>
+            </div>
+            <div class="trigger-note">
+              Computed dynamically from behavioral subdomain churn, lexical randomness, and traffic baseline statistics.
+            </div>
+          </div>
+
+          <div class="reasons-box">
+            <div class="reasons-header">
+              <span class="modal-label">Detection Reasons</span>
+              <span id="modal-reasons-count" class="tab-badge">0</span>
+            </div>
+            <ul id="modal-reasons-list" class="reasons-list">
+              <li class="reasons-empty">Loading detection reasons...</li>
+            </ul>
+          </div>
+        </div>
+
+        <!-- Detailed Metrics Grid -->
+        <div class="modal-section">
+          <h3 class="modal-section-title">Forensic &amp; Lexical Details</h3>
+          <dl class="detail-grid">
+            <div class="detail-item">
+              <dt>Shannon Entropy</dt>
+              <dd id="modal-entropy-value" class="mono">--</dd>
+            </div>
+            <div class="detail-item">
+              <dt>Subdomain Length</dt>
+              <dd id="modal-length-value" class="mono">--</dd>
+            </div>
+            <div class="detail-item">
+              <dt>Client IP</dt>
+              <dd id="modal-client-ip" class="mono">--</dd>
+            </div>
+            <div class="detail-item">
+              <dt>Record Type</dt>
+              <dd id="modal-record-type">--</dd>
+            </div>
+            <div class="detail-item">
+              <dt>Observed At</dt>
+              <dd id="modal-timestamp" class="mono">--</dd>
+            </div>
+            <div class="detail-item">
+              <dt>Encoding Pattern Hint</dt>
+              <dd id="modal-encoding-hint">--</dd>
+            </div>
+            <div class="detail-item">
+              <dt>Unique Characters</dt>
+              <dd id="modal-unique-chars" class="mono">--</dd>
+            </div>
+            <div class="detail-item">
+              <dt>Host Activity (Window)</dt>
+              <dd id="modal-host-activity">--</dd>
+            </div>
+          </dl>
+        </div>
+      </div>
+
+      <footer class="modal-footer">
+        <button id="modal-filter-ip-btn" class="btn-secondary" type="button">
+          Filter Table by Client IP
+        </button>
+        <button id="modal-done-btn" class="btn-primary" type="button">
+          Close
+        </button>
+      </footer>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+</body>
+</html>
